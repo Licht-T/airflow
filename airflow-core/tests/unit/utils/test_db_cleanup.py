@@ -24,12 +24,13 @@ from contextlib import contextmanager, suppress
 from datetime import UTC, timedelta
 from importlib import import_module
 from io import StringIO
-from unittest.mock import MagicMock, mock_open, patch
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pendulum
 import pytest
 import sqlalchemy as sa
+from fsspec.implementations.memory import MemoryFileSystem
 from sqlalchemy import (
     Column,
     Integer,
@@ -1583,28 +1584,65 @@ class TestDBCleanup:
         dump_mock.assert_not_called()
         assert "Total exported tables: 0, Total dropped tables: 0" in caplog.text
 
-    @patch("airflow.utils.db_cleanup.csv")
-    def test_dump_table_to_file_function_for_csv(self, mock_csv):
-        mockopen = mock_open()
-        mock_cursor = MagicMock()
-        mock_session = MagicMock()
-        mock_session.execute.return_value = mock_cursor
-        mock_cursor.keys.return_value = ["test-col-1", "test-col-2"]
-        mock_cursor.fetchmany.side_effect = [
-            [("testval-1.1", "testval-1.2"), ("testval-2.1", "testval-2.2")],
-            [],
-        ]
-        with patch("airflow.utils.db_cleanup.open", mockopen, create=True):
-            _dump_table_to_file(
-                target_table="mytable", file_path="dags/myfile.csv", export_format="csv", session=mock_session
+    @patch("airflow.utils.db_cleanup._get_archived_table_names", autospec=True)
+    @patch("airflow.sdk.io.path.attach", autospec=True)
+    def test_export_archived_to_s3(self, attach, get_tables):
+        table = f"{ARCHIVE_TABLE_PREFIX}dag_run__233"
+        get_tables.return_value = [table]
+        fs = attach.return_value.fs = MemoryFileSystem()
+        session = MagicMock(spec=Session)
+        cursor = session.execute.return_value
+        cursor.keys.return_value = ["name"]
+        cursor.fetchmany.side_effect = [[("東京,JP",)], []]
+        prefix = f"bucket/archives/{uuid4()}"
+
+        export_archived_records(
+            export_format="csv", output_path=f"s3://aws_default@{prefix}/", session=session
+        )
+
+        attach.assert_called_with("s3", "aws_default")
+        key = f"{prefix}/{table}.csv"
+        try:
+            assert fs.cat(key).decode("utf-8") == 'name\r\n"東京,JP"\r\n'
+        finally:
+            fs.rm(key)
+
+    @patch("airflow.utils.db_cleanup._get_archived_table_names", autospec=True)
+    @patch("airflow.sdk.io.path.attach", autospec=True)
+    def test_failed_upload_keeps_archive(self, attach, get_tables):
+        table = f"{ARCHIVE_TABLE_PREFIX}dag_run__233"
+        get_tables.return_value = [table]
+        attach.return_value.fs.open.return_value.__exit__.side_effect = OSError("upload failed")
+        session = MagicMock(spec=Session)
+        session.execute.return_value.fetchmany.return_value = []
+
+        with pytest.raises(OSError, match="upload failed"):
+            export_archived_records(
+                export_format="csv",
+                output_path="s3://bucket/archives",
+                drop_archives=True,
+                needs_confirm=False,
+                session=session,
             )
-            mockopen.assert_called_once_with("dags/myfile.csv", "w")
-            writer = mock_csv.writer
-            writer.assert_called_once()
-            writer.return_value.writerow.assert_called_once_with(["test-col-1", "test-col-2"])
-            writer.return_value.writerows.assert_called_once_with(
-                [("testval-1.1", "testval-1.2"), ("testval-2.1", "testval-2.2")]
-            )
+
+        session.execute.assert_called_once()
+        assert str(session.execute.call_args.args[0]) == f"SELECT * FROM {table}"
+
+    @pytest.mark.parametrize("destination", ["relative", "absolute", "file_uri"])
+    def test_dump_table_to_file_function_for_csv(self, tmp_path, monkeypatch, destination):
+        monkeypatch.chdir(tmp_path)
+        output = tmp_path / "myfile.csv"
+        paths = {"relative": output.name, "absolute": str(output), "file_uri": output.as_uri()}
+        session = MagicMock(spec=Session)
+        cursor = session.execute.return_value
+        cursor.keys.return_value = ["id", "name"]
+        cursor.fetchmany.side_effect = [[(1, "東京")], [(2, "London, UK")], []]
+
+        _dump_table_to_file(
+            target_table="mytable", file_path=paths[destination], export_format="csv", session=session
+        )
+
+        assert output.read_bytes() == 'id,name\r\n1,東京\r\n2,"London, UK"\r\n'.encode()
 
     def test_dump_table_to_file_raises_if_format_not_supported(self):
         with pytest.raises(AirflowException) as exc_info:

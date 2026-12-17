@@ -395,7 +395,9 @@ def _check_for_rows(*, session: Session, query: Select, table_name: str, print_r
 
 def _dump_table_to_file(*, target_table: str, file_path: str, export_format: str, session: Session) -> None:
     if export_format == "csv":
-        with open(file_path, "w") as f:
+        from airflow.sdk import ObjectStoragePath  # noqa: SDK001
+
+        with ObjectStoragePath(file_path).open("wt", encoding="utf-8", newline="") as f:
             csv_writer = csv.writer(f)
             cursor = session.execute(text(f"SELECT * FROM {target_table}"))
             csv_writer.writerow(cursor.keys())

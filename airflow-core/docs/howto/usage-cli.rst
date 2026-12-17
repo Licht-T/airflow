@@ -309,11 +309,19 @@ primary tables during the ``db clean`` process.
 You can specify the export format using ``--export-format`` option. The default format is csv and is also the only
 supported format at the moment.
 
-You must also specify the location of the path to which you want to export the data using ``--output-path`` option. This
-location must exist.
+Use ``--output-path`` to specify an existing local directory or an object storage URI.
+Airflow writes one CSV file per archive table. To write directly to S3 using the ``aws_default`` connection, run
 
-Other options include: ``--tables`` to specify the tables to export, ``--drop-archives`` to drop the archive tables after
-exporting.
+.. code-block:: bash
+
+    airflow db export-archived --output-path s3://aws_default@my-bucket/archives/
+
+Install the filesystem provider in the environment that runs the CLI. For S3, install
+``apache-airflow-providers-amazon[s3fs]`` and grant the connection write access to the existing bucket.
+Repeating an export to the same prefix overwrites files with the same names.
+
+Use ``--tables`` to select tables. With ``--drop-archives``, Airflow drops each archive table only after
+its output file closes successfully. If an upload fails, the corresponding table remains available for retry.
 
 Dropping the archived tables
 ----------------------------

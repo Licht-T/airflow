@@ -591,7 +591,7 @@ ARG_DB_EXPORT_FORMAT = Arg(
 ARG_DB_OUTPUT_PATH = Arg(
     ("--output-path",),
     metavar="DIRPATH",
-    help="The path to the output directory to export the cleaned data. This directory must exist.",
+    help="Existing local directory or object storage URI (e.g. s3://aws_default@bucket/archives/).",
     required=True,
 )
 ARG_DB_DROP_ARCHIVES = Arg(

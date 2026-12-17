@@ -152,7 +152,7 @@ airflow-core/tests/unit/utils/log/test_stream_accumulator.py::4
 airflow-core/tests/unit/utils/log/test_watcher_log.py::6
 airflow-core/tests/unit/utils/test_cli_util.py::6
 airflow-core/tests/unit/utils/test_db.py::58
-airflow-core/tests/unit/utils/test_db_cleanup.py::60
+airflow-core/tests/unit/utils/test_db_cleanup.py::57
 airflow-core/tests/unit/utils/test_db_manager.py::38
 airflow-core/tests/unit/utils/test_db_timeout.py::4
 airflow-core/tests/unit/utils/test_deprecation_tools.py::27
